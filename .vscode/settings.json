@@ -1,0 +1,15 @@
+{
+  "idf.currentSetup": "esp-idf-a91cd161d53b1a8a",
+  "terminal.integrated.profiles.windows": {
+    "ESP-IDF PowerShell": {
+      "source": "PowerShell",
+      "icon": "circuit-board",
+      "args": [
+        "-NoExit",
+        "-Command",
+        ". 'C:\\Espressif\\tools\\Microsoft.v6.0.2.PowerShell_profile.ps1'; $env:PATH = 'C:\\Program Files\\Git\\cmd;' + $env:PATH"
+      ]
+    }
+  },
+  "terminal.integrated.defaultProfile.windows": "ESP-IDF PowerShell"
+}
