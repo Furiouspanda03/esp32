@@ -1,0 +1,23 @@
+menu "ESP32 SecTool Config"
+
+    config SECTOOL_AP_SSID
+        string "AP SSID"
+        default "ESP32-SecTool"
+        help
+            SSID broadcast by the device's access point.
+
+    config SECTOOL_AP_PASSWORD
+        string "AP Password"
+        default "sectools1"
+        help
+            WPA2 password for the device AP. Min 8 characters.
+
+    config SECTOOL_DEFAULT_USER
+        string "Default web UI username"
+        default "admin"
+
+    config SECTOOL_DEFAULT_PASS
+        string "Default web UI password"
+        default "esp32sec"
+
+endmenu

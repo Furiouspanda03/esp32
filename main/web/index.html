@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 SecTool – Login</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="login-body">
+<div class="login-card">
+  <div class="logo">
+    <div class="logo-icon">&#9889;</div>
+    <h1>ESP32 SecTool</h1>
+    <p class="tagline">Heltec LoRa 32 v3 &bull; Security Toolkit</p>
+  </div>
+  <form id="loginForm">
+    <div class="field">
+      <label for="username">Username</label>
+      <input type="text" id="username" name="username" autocomplete="username" placeholder="admin" required>
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" placeholder="••••••••" required>
+    </div>
+    <div id="loginError" class="error-msg hidden"></div>
+    <button type="submit" class="btn btn-primary btn-full">Login</button>
+  </form>
+  <p class="hint">Default: admin / esp32sec</p>
+</div>
+<script>
+document.getElementById('loginForm').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const err = document.getElementById('loginError');
+  err.classList.add('hidden');
+  const res = await fetch('/api/login', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      username: document.getElementById('username').value,
+      password: document.getElementById('password').value
+    })
+  });
+  const data = await res.json();
+  if (res.ok && data.status === 'ok') {
+    window.location.href = '/dashboard';
+  } else {
+    err.textContent = data.error || 'Login failed';
+    err.classList.remove('hidden');
+  }
+});
+</script>
+</body>
+</html>

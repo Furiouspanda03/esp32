@@ -1,0 +1,285 @@
+#include <string.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/i2c_master.h"
+#include "driver/gpio.h"
+#include "esp_log.h"
+#include "oled.h"
+
+static const char *TAG = "OLED";
+
+/* ── SSD1306 commands ─────────────────────────────────────────────────── */
+#define SSD1306_CMD_DISPLAY_OFF        0xAE
+#define SSD1306_CMD_DISPLAY_ON         0xAF
+#define SSD1306_CMD_SET_CONTRAST       0x81
+#define SSD1306_CMD_ENTIRE_DISP_OFF    0xA4
+#define SSD1306_CMD_NORMAL_DISP        0xA6
+#define SSD1306_CMD_MEM_ADDR_MODE      0x20
+#define SSD1306_CMD_SET_COL_ADDR       0x21
+#define SSD1306_CMD_SET_PAGE_ADDR      0x22
+#define SSD1306_CMD_SET_DISP_START_LN  0x40
+#define SSD1306_CMD_SET_SEG_REMAP      0xA1
+#define SSD1306_CMD_SET_MUX_RATIO      0xA8
+#define SSD1306_CMD_COM_SCAN_DEC       0xC8
+#define SSD1306_CMD_SET_DISP_OFFSET    0xD3
+#define SSD1306_CMD_SET_COM_PIN_CFG    0xDA
+#define SSD1306_CMD_SET_DISP_CLK_DIV   0xD5
+#define SSD1306_CMD_SET_PRECHARGE      0xD9
+#define SSD1306_CMD_SET_VCOM_DETECT    0xDB
+#define SSD1306_CMD_CHARGE_PUMP        0x8D
+
+/* 5x7 font – ASCII 32-126 */
+static const uint8_t font5x7[][5] = {
+    {0x00,0x00,0x00,0x00,0x00}, /* space */
+    {0x00,0x00,0x5F,0x00,0x00}, /* ! */
+    {0x00,0x07,0x00,0x07,0x00}, /* " */
+    {0x14,0x7F,0x14,0x7F,0x14}, /* # */
+    {0x24,0x2A,0x7F,0x2A,0x12}, /* $ */
+    {0x23,0x13,0x08,0x64,0x62}, /* % */
+    {0x36,0x49,0x55,0x22,0x50}, /* & */
+    {0x00,0x05,0x03,0x00,0x00}, /* ' */
+    {0x00,0x1C,0x22,0x41,0x00}, /* ( */
+    {0x00,0x41,0x22,0x1C,0x00}, /* ) */
+    {0x08,0x2A,0x1C,0x2A,0x08}, /* * */
+    {0x08,0x08,0x3E,0x08,0x08}, /* + */
+    {0x00,0x50,0x30,0x00,0x00}, /* , */
+    {0x08,0x08,0x08,0x08,0x08}, /* - */
+    {0x00,0x60,0x60,0x00,0x00}, /* . */
+    {0x20,0x10,0x08,0x04,0x02}, /* / */
+    {0x3E,0x51,0x49,0x45,0x3E}, /* 0 */
+    {0x00,0x42,0x7F,0x40,0x00}, /* 1 */
+    {0x42,0x61,0x51,0x49,0x46}, /* 2 */
+    {0x21,0x41,0x45,0x4B,0x31}, /* 3 */
+    {0x18,0x14,0x12,0x7F,0x10}, /* 4 */
+    {0x27,0x45,0x45,0x45,0x39}, /* 5 */
+    {0x3C,0x4A,0x49,0x49,0x30}, /* 6 */
+    {0x01,0x71,0x09,0x05,0x03}, /* 7 */
+    {0x36,0x49,0x49,0x49,0x36}, /* 8 */
+    {0x06,0x49,0x49,0x29,0x1E}, /* 9 */
+    {0x00,0x36,0x36,0x00,0x00}, /* : */
+    {0x00,0x56,0x36,0x00,0x00}, /* ; */
+    {0x08,0x14,0x22,0x41,0x00}, /* < */
+    {0x14,0x14,0x14,0x14,0x14}, /* = */
+    {0x00,0x41,0x22,0x14,0x08}, /* > */
+    {0x02,0x01,0x51,0x09,0x06}, /* ? */
+    {0x32,0x49,0x79,0x41,0x3E}, /* @ */
+    {0x7E,0x11,0x11,0x11,0x7E}, /* A */
+    {0x7F,0x49,0x49,0x49,0x36}, /* B */
+    {0x3E,0x41,0x41,0x41,0x22}, /* C */
+    {0x7F,0x41,0x41,0x22,0x1C}, /* D */
+    {0x7F,0x49,0x49,0x49,0x41}, /* E */
+    {0x7F,0x09,0x09,0x09,0x01}, /* F */
+    {0x3E,0x41,0x49,0x49,0x7A}, /* G */
+    {0x7F,0x08,0x08,0x08,0x7F}, /* H */
+    {0x00,0x41,0x7F,0x41,0x00}, /* I */
+    {0x20,0x40,0x41,0x3F,0x01}, /* J */
+    {0x7F,0x08,0x14,0x22,0x41}, /* K */
+    {0x7F,0x40,0x40,0x40,0x40}, /* L */
+    {0x7F,0x02,0x0C,0x02,0x7F}, /* M */
+    {0x7F,0x04,0x08,0x10,0x7F}, /* N */
+    {0x3E,0x41,0x41,0x41,0x3E}, /* O */
+    {0x7F,0x09,0x09,0x09,0x06}, /* P */
+    {0x3E,0x41,0x51,0x21,0x5E}, /* Q */
+    {0x7F,0x09,0x19,0x29,0x46}, /* R */
+    {0x46,0x49,0x49,0x49,0x31}, /* S */
+    {0x01,0x01,0x7F,0x01,0x01}, /* T */
+    {0x3F,0x40,0x40,0x40,0x3F}, /* U */
+    {0x1F,0x20,0x40,0x20,0x1F}, /* V */
+    {0x3F,0x40,0x38,0x40,0x3F}, /* W */
+    {0x63,0x14,0x08,0x14,0x63}, /* X */
+    {0x07,0x08,0x70,0x08,0x07}, /* Y */
+    {0x61,0x51,0x49,0x45,0x43}, /* Z */
+    {0x00,0x7F,0x41,0x41,0x00}, /* [ */
+    {0x02,0x04,0x08,0x10,0x20}, /* \ */
+    {0x00,0x41,0x41,0x7F,0x00}, /* ] */
+    {0x04,0x02,0x01,0x02,0x04}, /* ^ */
+    {0x40,0x40,0x40,0x40,0x40}, /* _ */
+    {0x00,0x01,0x02,0x04,0x00}, /* ` */
+    {0x20,0x54,0x54,0x54,0x78}, /* a */
+    {0x7F,0x48,0x44,0x44,0x38}, /* b */
+    {0x38,0x44,0x44,0x44,0x20}, /* c */
+    {0x38,0x44,0x44,0x48,0x7F}, /* d */
+    {0x38,0x54,0x54,0x54,0x18}, /* e */
+    {0x08,0x7E,0x09,0x01,0x02}, /* f */
+    {0x0C,0x52,0x52,0x52,0x3E}, /* g */
+    {0x7F,0x08,0x04,0x04,0x78}, /* h */
+    {0x00,0x44,0x7D,0x40,0x00}, /* i */
+    {0x20,0x40,0x44,0x3D,0x00}, /* j */
+    {0x7F,0x10,0x28,0x44,0x00}, /* k */
+    {0x00,0x41,0x7F,0x40,0x00}, /* l */
+    {0x7C,0x04,0x18,0x04,0x78}, /* m */
+    {0x7C,0x08,0x04,0x04,0x78}, /* n */
+    {0x38,0x44,0x44,0x44,0x38}, /* o */
+    {0x7C,0x14,0x14,0x14,0x08}, /* p */
+    {0x08,0x14,0x14,0x18,0x7C}, /* q */
+    {0x7C,0x08,0x04,0x04,0x08}, /* r */
+    {0x48,0x54,0x54,0x54,0x20}, /* s */
+    {0x04,0x3F,0x44,0x40,0x20}, /* t */
+    {0x3C,0x40,0x40,0x20,0x7C}, /* u */
+    {0x1C,0x20,0x40,0x20,0x1C}, /* v */
+    {0x3C,0x40,0x30,0x40,0x3C}, /* w */
+    {0x44,0x28,0x10,0x28,0x44}, /* x */
+    {0x0C,0x50,0x50,0x50,0x3C}, /* y */
+    {0x44,0x64,0x54,0x4C,0x44}, /* z */
+    {0x00,0x08,0x36,0x41,0x00}, /* { */
+    {0x00,0x00,0x7F,0x00,0x00}, /* | */
+    {0x00,0x41,0x36,0x08,0x00}, /* } */
+    {0x0C,0x02,0x0C,0x10,0x0C}, /* ~ */
+};
+
+/* ── Frame buffer ─────────────────────────────────────────────────────── */
+static uint8_t fb[OLED_WIDTH * OLED_HEIGHT / 8];
+
+/* ── I2C handle ───────────────────────────────────────────────────────── */
+static i2c_master_bus_handle_t  s_bus;
+static i2c_master_dev_handle_t  s_dev;
+
+/* ── Low-level helpers ────────────────────────────────────────────────── */
+static void ssd1306_cmd(uint8_t cmd)
+{
+    uint8_t buf[2] = {0x00, cmd};
+    i2c_master_transmit(s_dev, buf, 2, 100);
+}
+
+static void ssd1306_data(const uint8_t *data, size_t len)
+{
+    uint8_t *buf = malloc(len + 1);
+    if (!buf) return;
+    buf[0] = 0x40;
+    memcpy(buf + 1, data, len);
+    i2c_master_transmit(s_dev, buf, len + 1, 500);
+    free(buf);
+}
+
+/* ── Init sequence ────────────────────────────────────────────────────── */
+void oled_init(void)
+{
+    /* Hard reset */
+    gpio_config_t rst = {
+        .pin_bit_mask = (1ULL << OLED_RST_PIN),
+        .mode         = GPIO_MODE_OUTPUT,
+    };
+    gpio_config(&rst);
+    gpio_set_level(OLED_RST_PIN, 0);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    gpio_set_level(OLED_RST_PIN, 1);
+    vTaskDelay(pdMS_TO_TICKS(10));
+
+    /* I2C master bus */
+    i2c_master_bus_config_t bus_cfg = {
+        .clk_source        = I2C_CLK_SRC_DEFAULT,
+        .i2c_port          = I2C_NUM_0,
+        .scl_io_num        = OLED_I2C_SCL,
+        .sda_io_num        = OLED_I2C_SDA,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    ESP_ERROR_CHECK(i2c_new_master_bus(&bus_cfg, &s_bus));
+
+    i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address  = OLED_I2C_ADDR,
+        .scl_speed_hz    = 400000,
+    };
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(s_bus, &dev_cfg, &s_dev));
+
+    /* SSD1306 init sequence */
+    ssd1306_cmd(SSD1306_CMD_DISPLAY_OFF);
+    ssd1306_cmd(SSD1306_CMD_SET_DISP_CLK_DIV); ssd1306_cmd(0x80);
+    ssd1306_cmd(SSD1306_CMD_SET_MUX_RATIO);    ssd1306_cmd(0x3F);
+    ssd1306_cmd(SSD1306_CMD_SET_DISP_OFFSET);  ssd1306_cmd(0x00);
+    ssd1306_cmd(SSD1306_CMD_SET_DISP_START_LN);
+    ssd1306_cmd(SSD1306_CMD_CHARGE_PUMP);      ssd1306_cmd(0x14);
+    ssd1306_cmd(SSD1306_CMD_MEM_ADDR_MODE);    ssd1306_cmd(0x00);
+    ssd1306_cmd(SSD1306_CMD_SET_SEG_REMAP);
+    ssd1306_cmd(SSD1306_CMD_COM_SCAN_DEC);
+    ssd1306_cmd(SSD1306_CMD_SET_COM_PIN_CFG);  ssd1306_cmd(0x12);
+    ssd1306_cmd(SSD1306_CMD_SET_CONTRAST);     ssd1306_cmd(0xCF);
+    ssd1306_cmd(SSD1306_CMD_SET_PRECHARGE);    ssd1306_cmd(0xF1);
+    ssd1306_cmd(SSD1306_CMD_SET_VCOM_DETECT);  ssd1306_cmd(0x40);
+    ssd1306_cmd(SSD1306_CMD_ENTIRE_DISP_OFF);
+    ssd1306_cmd(SSD1306_CMD_NORMAL_DISP);
+    ssd1306_cmd(SSD1306_CMD_DISPLAY_ON);
+
+    oled_clear();
+    oled_update();
+    ESP_LOGI(TAG, "OLED initialised");
+}
+
+void oled_clear(void)
+{
+    memset(fb, 0, sizeof(fb));
+}
+
+void oled_update(void)
+{
+    ssd1306_cmd(SSD1306_CMD_SET_COL_ADDR);  ssd1306_cmd(0); ssd1306_cmd(127);
+    ssd1306_cmd(SSD1306_CMD_SET_PAGE_ADDR); ssd1306_cmd(0); ssd1306_cmd(7);
+    ssd1306_data(fb, sizeof(fb));
+}
+
+/* ── Text rendering ───────────────────────────────────────────────────── */
+static void oled_draw_char(uint8_t x, uint8_t page, char c)
+{
+    if (c < 32 || c > 126) c = '?';
+    const uint8_t *glyph = font5x7[c - 32];
+    for (int col = 0; col < 5; col++) {
+        int px = x + col;
+        if (px >= OLED_WIDTH) break;
+        fb[page * OLED_WIDTH + px] = glyph[col];
+    }
+    /* 1px gap */
+    if (x + 5 < OLED_WIDTH)
+        fb[page * OLED_WIDTH + x + 5] = 0x00;
+}
+
+void oled_print(uint8_t col, uint8_t row, const char *text)
+{
+    uint8_t x = col;
+    uint8_t page = row; /* 0-7 */
+    for (; *text && x + 6 <= OLED_WIDTH; text++, x += 6)
+        oled_draw_char(x, page, *text);
+}
+
+void oled_printf(uint8_t col, uint8_t row, const char *fmt, ...)
+{
+    char buf[22];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    oled_print(col, row, buf);
+}
+
+void oled_progress_bar(uint8_t row, uint8_t percent)
+{
+    if (percent > 100) percent = 100;
+    uint8_t page = row;
+    uint8_t fill = (uint8_t)((OLED_WIDTH - 2) * percent / 100);
+    fb[page * OLED_WIDTH] = 0xFF;
+    for (int i = 1; i < OLED_WIDTH - 1; i++)
+        fb[page * OLED_WIDTH + i] = (i <= fill) ? 0xFF : 0x81;
+    fb[page * OLED_WIDTH + OLED_WIDTH - 1] = 0xFF;
+}
+
+/* ── Status ticker ────────────────────────────────────────────────────── */
+static uint8_t s_tick = 0;
+extern uint16_t g_scan_count;   /* from wifi_scan.c */
+extern uint32_t g_pkt_count;    /* from packet_sniffer.c */
+
+void oled_status_tick(void)
+{
+    char line[22];
+    switch (s_tick % 3) {
+        case 0: snprintf(line, sizeof(line), "APs: %-3u  Pkts: %lu", g_scan_count, (unsigned long)g_pkt_count); break;
+        case 1: snprintf(line, sizeof(line), "http://192.168.4.1"); break;
+        case 2: snprintf(line, sizeof(line), "SecTool v1.0"); break;
+    }
+    /* clear bottom row */
+    memset(&fb[7 * OLED_WIDTH], 0, OLED_WIDTH);
+    oled_print(0, 7, line);
+    oled_update();
+    s_tick++;
+}

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 SecTool</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="sidebar-brand">
+      &#9889; SecTool
+      <span>Heltec LoRa 32 v3</span>
+    </div>
+    <div class="nav">
+      <div class="nav-item active" data-tab="wifi">
+        <span class="nav-icon">&#128225;</span> WiFi Scan
+      </div>
+      <div class="nav-item" data-tab="netscan">
+        <span class="nav-icon">&#128269;</span> Net Scan
+      </div>
+      <div class="nav-item" data-tab="portscan">
+        <span class="nav-icon">&#128295;</span> Port Scan
+      </div>
+      <div class="nav-item" data-tab="sniffer">
+        <span class="nav-icon">&#128246;</span> Packet Sniffer
+      </div>
+    </div>
+    <div class="sidebar-footer">
+      <button class="btn btn-ghost btn-full btn-sm" onclick="logout()">Logout</button>
+    </div>
+  </nav>
+
+  <!-- Main -->
+  <div class="main">
+    <div class="topbar">
+      <h2 id="tabTitle">WiFi Scanner</h2>
+      <div class="status-dot"></div>
+      <span id="statusText" style="font-size:.75rem;color:var(--muted)">Ready</span>
+    </div>
+
+    <div class="content">
+
+      <!-- ── WiFi Scan ── -->
+      <div id="tab-wifi" class="tab-content">
+        <div class="card">
+          <div class="card-title">Nearby Networks</div>
+          <div class="input-row" style="margin-bottom:.8rem">
+            <button class="btn btn-primary btn-sm" onclick="wifiScan()">
+              <span id="wifiSpinner" class="spinner hidden"></span> Scan Now
+            </button>
+            <span id="wifiCount" style="color:var(--muted);font-size:.8rem;align-self:center"></span>
+          </div>
+          <table class="tbl" id="wifiTable">
+            <thead><tr>
+              <th>SSID</th><th>BSSID</th><th>Signal</th><th>Ch</th><th>Security</th>
+            </tr></thead>
+            <tbody id="wifiBody"><tr><td colspan="5" style="color:var(--muted);text-align:center">Press Scan to start</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ── Net Scan ── -->
+      <div id="tab-netscan" class="tab-content hidden">
+        <div class="card">
+          <div class="card-title">Network Host Discovery (must be connected to target WiFi)</div>
+          <div class="input-row" style="margin-bottom:.8rem">
+            <button class="btn btn-primary btn-sm" onclick="netScan()">
+              <span id="netSpinner" class="spinner hidden"></span> Sweep Subnet
+            </button>
+            <span id="netStatus" style="color:var(--muted);font-size:.8rem;align-self:center"></span>
+          </div>
+          <div id="netProgress" class="pbar-wrap hidden" style="margin-bottom:.8rem">
+            <div class="pbar-fill" id="netPbar" style="width:0%"></div>
+          </div>
+          <table class="tbl" id="netTable">
+            <thead><tr><th>IP Address</th><th>Hostname</th><th>Actions</th></tr></thead>
+            <tbody id="netBody"><tr><td colspan="3" style="color:var(--muted);text-align:center">No results yet</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ── Port Scan ── -->
+      <div id="tab-portscan" class="tab-content hidden">
+        <div class="card">
+          <div class="card-title">Port Scanner</div>
+          <div class="input-row" style="margin-bottom:.8rem">
+            <input type="text" id="portScanIP" placeholder="192.168.1.1" style="width:160px">
+            <button class="btn btn-primary btn-sm" onclick="portScan()">
+              <span id="portSpinner" class="spinner hidden"></span> Scan Ports
+            </button>
+            <span id="portStatus" style="color:var(--muted);font-size:.8rem;align-self:center"></span>
+          </div>
+          <div id="portOpenSummary" class="hidden" style="margin-bottom:.8rem;color:var(--accent);font-size:.8rem"></div>
+          <table class="tbl" id="portTable">
+            <thead><tr><th>Port</th><th>Status</th><th>Service</th></tr></thead>
+            <tbody id="portBody"><tr><td colspan="3" style="color:var(--muted);text-align:center">Enter an IP and scan</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ── Packet Sniffer ── -->
+      <div id="tab-sniffer" class="tab-content hidden">
+        <div class="card">
+          <div class="card-title">802.11 Packet Capture</div>
+          <div class="input-row" style="margin-bottom:.8rem">
+            <select id="sniffCh">
+              <option value="1">Ch 1</option><option value="2">Ch 2</option>
+              <option value="3">Ch 3</option><option value="4">Ch 4</option>
+              <option value="5">Ch 5</option><option value="6" selected>Ch 6</option>
+              <option value="7">Ch 7</option><option value="8">Ch 8</option>
+              <option value="9">Ch 9</option><option value="10">Ch 10</option>
+              <option value="11">Ch 11</option><option value="12">Ch 12</option>
+              <option value="13">Ch 13</option>
+            </select>
+            <button class="btn btn-primary btn-sm" id="sniffStartBtn" onclick="snifferStart()">Start Capture</button>
+            <button class="btn btn-danger btn-sm" id="sniffStopBtn" onclick="snifferStop()" disabled>Stop</button>
+            <span id="pktCount" style="color:var(--accent);font-size:.85rem;align-self:center">0 pkts</span>
+          </div>
+          <table class="tbl" id="pktTable">
+            <thead><tr><th>Src MAC</th><th>Dst MAC</th><th>Ch</th><th>RSSI</th><th>Type</th><th>Time</th></tr></thead>
+            <tbody id="pktBody"><tr><td colspan="6" style="color:var(--muted);text-align:center">Start capture to see packets</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div><!-- .content -->
+  </div><!-- .main -->
+</div><!-- .app -->
+
+<script src="/app.js"></script>
+</body>
+</html>
